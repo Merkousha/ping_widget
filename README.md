@@ -2,6 +2,18 @@
 
 An ultra-lightweight, **zero-dependency** Rust application that docks cleanly onto your Windows Taskbar (with a live terminal dashboard on Linux & macOS) so you can immediately tell whether slowness is caused by your **Wi-Fi/Modem** or your **ISP/Internet**.
 
+## 📸 Screenshots
+
+### History & Server Dashboard (Dark & Light Themes)
+| Dark Mode | Light Mode |
+| :---: | :---: |
+| ![Dark Dashboard](docs/screenshots/dashboard-dark.png) | ![Light Dashboard](docs/screenshots/dashboard-light.png) |
+
+### Taskbar Pill
+| Dark Taskbar | Light Taskbar |
+| :---: | :---: |
+| ![Dark Taskbar Pill](docs/screenshots/taskbar-dark.png) | ![Light Taskbar Pill](docs/screenshots/taskbar-light.png) |
+
 ## ✨ Features
 
 - **Zero External Dependencies:** Compiles offline in under 1 second into a tiny ~200 KB native binary with minimal RAM and CPU usage.
