@@ -1,0 +1,14 @@
+/target
+**/*.rs.bk
+*.pdb
+*.exe
+ping_widget_config.txt
+
+# IDEs & Editors
+.idea/
+.vscode/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
