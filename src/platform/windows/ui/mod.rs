@@ -119,7 +119,7 @@ pub unsafe fn draw_text(
             wide.as_ptr(),
             -1,
             &mut rect,
-            align | DT_VCENTER | DT_SINGLELINE,
+            align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
         SelectObject(hdc, old_font);
     }

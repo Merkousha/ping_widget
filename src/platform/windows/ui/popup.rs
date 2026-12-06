@@ -140,8 +140,8 @@ pub unsafe fn draw_popup(hdc: HDC, state: &AppState) {
         draw_dot(hdc, 24, 28, 5, status_color);
         draw_text(
             hdc,
-            "Internet Ping Monitor",
-            RECT::new(36, 12, 215, 30),
+            "Ping Monitor",
+            RECT::new(36, 12, 180, 30),
             title_font,
             pal.text_primary,
             DT_LEFT,
@@ -150,7 +150,7 @@ pub unsafe fn draw_popup(hdc: HDC, state: &AppState) {
         draw_text(
             hdc,
             &subtitle,
-            RECT::new(36, 30, 220, 46),
+            RECT::new(36, 30, 182, 46),
             small_font,
             pal.text_muted,
             DT_LEFT,

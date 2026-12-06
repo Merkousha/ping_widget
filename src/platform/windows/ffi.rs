@@ -64,6 +64,7 @@ pub const DT_CENTER: u32 = 0x0000_0001;
 pub const DT_RIGHT: u32 = 0x0000_0002;
 pub const DT_VCENTER: u32 = 0x0000_0004;
 pub const DT_SINGLELINE: u32 = 0x0000_0020;
+pub const DT_NOPREFIX: u32 = 0x0000_0800;
 pub const SRCCOPY: u32 = 0x00CC_0020;
 
 const HKEY_CURRENT_USER: usize = 0x8000_0001;
