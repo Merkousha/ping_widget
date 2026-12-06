@@ -1,0 +1,567 @@
+use crate::config::{GREEN_MAX_MS, MAX_HISTORY, MAX_SERVERS, POPUP_H, POPUP_W, YELLOW_MAX_MS};
+use crate::platform::windows::ffi::*;
+use crate::platform::windows::ui::{create_ui_font, draw_dot, draw_line, draw_text, fill_round_rect};
+use crate::state::{AppState, PingStatus};
+
+pub enum PopupAction {
+    SelectServer(usize),
+    RemoveServer(usize),
+    StartAddServer,
+    SubmitAddServer,
+    CancelAddServer,
+    CycleTheme,
+    CopyScreenshot,
+    ClearHistory,
+    Close,
+}
+
+const fn copy_button_rect() -> RECT {
+    RECT::new(POPUP_W - 196, 16, POPUP_W - 144, 40)
+}
+
+const fn theme_button_rect() -> RECT {
+    RECT::new(POPUP_W - 138, 16, POPUP_W - 92, 40)
+}
+
+const fn clear_button_rect() -> RECT {
+    RECT::new(POPUP_W - 86, 16, POPUP_W - 44, 40)
+}
+
+const fn close_button_rect() -> RECT {
+    RECT::new(POPUP_W - 38, 16, POPUP_W - 14, 40)
+}
+
+/// Computes card rect in a 3-column grid (up to 6 slots: servers + optional "+ Add" card).
+fn slot_card_rect(slot: usize) -> RECT {
+    let margin = 16;
+    let gap_x = 8;
+    let gap_y = 8;
+    let cols = 3;
+    let card_w = (POPUP_W - margin * 2 - gap_x * (cols - 1)) / cols;
+    let card_h = 42;
+    let row = (slot / cols as usize) as i32;
+    let col = (slot % cols as usize) as i32;
+    let left = margin + col * (card_w + gap_x);
+    let top = 58 + row * (card_h + gap_y);
+    RECT::new(left, top, left + card_w, top + card_h)
+}
+
+fn remove_badge_rect(card: RECT) -> RECT {
+    RECT::new(card.right - 18, card.top + 2, card.right - 2, card.top + 18)
+}
+
+const fn add_input_bar_rect() -> RECT {
+    RECT::new(16, 110, POPUP_W - 134, 142)
+}
+
+const fn add_submit_btn_rect() -> RECT {
+    RECT::new(POPUP_W - 128, 110, POPUP_W - 74, 142)
+}
+
+const fn add_cancel_btn_rect() -> RECT {
+    RECT::new(POPUP_W - 68, 110, POPUP_W - 16, 142)
+}
+
+pub fn hit_test(x: i32, y: i32, state: &AppState) -> Option<PopupAction> {
+    if close_button_rect().contains(x, y) {
+        return Some(PopupAction::Close);
+    }
+    if clear_button_rect().contains(x, y) {
+        return Some(PopupAction::ClearHistory);
+    }
+    if theme_button_rect().contains(x, y) {
+        return Some(PopupAction::CycleTheme);
+    }
+    if copy_button_rect().contains(x, y) {
+        return Some(PopupAction::CopyScreenshot);
+    }
+
+    if state.adding_server {
+        if add_submit_btn_rect().contains(x, y) {
+            return Some(PopupAction::SubmitAddServer);
+        }
+        if add_cancel_btn_rect().contains(x, y) {
+            return Some(PopupAction::CancelAddServer);
+        }
+        if add_input_bar_rect().contains(x, y) {
+            return None;
+        }
+    }
+
+    for (i, srv) in state.targets.iter().enumerate() {
+        let card = slot_card_rect(i);
+        if srv.is_custom && remove_badge_rect(card).contains(x, y) {
+            return Some(PopupAction::RemoveServer(i));
+        }
+        if card.contains(x, y) {
+            return Some(PopupAction::SelectServer(i));
+        }
+    }
+
+    if !state.adding_server && state.targets.len() < MAX_SERVERS {
+        let add_card = slot_card_rect(state.targets.len());
+        if add_card.contains(x, y) {
+            return Some(PopupAction::StartAddServer);
+        }
+    }
+
+    None
+}
+
+/// Renders the full theme-aware History & Server Selector Dashboard.
+pub unsafe fn draw_popup(hdc: HDC, state: &AppState) {
+    let pal = state.palette();
+    let target = state.current_target();
+    let stats = state.stats();
+
+    let (status_color, status_text) = match state.status {
+        PingStatus::Checking => (pal.neutral, "Checking...".to_string()),
+        PingStatus::Online(ms) => (pal.color_for_ms(ms), format!("{ms} ms")),
+        PingStatus::Offline => (pal.red, "OFFLINE".to_string()),
+    };
+
+    unsafe {
+        fill_round_rect(
+            hdc,
+            RECT::new(0, 0, POPUP_W, POPUP_H),
+            16,
+            pal.bg_main,
+            pal.border,
+        );
+    }
+
+    let title_font = unsafe { create_ui_font(15, FW_BOLD) };
+    let value_font = unsafe { create_ui_font(15, FW_BOLD) };
+    let label_font = unsafe { create_ui_font(11, FW_SEMIBOLD) };
+    let small_font = unsafe { create_ui_font(10, FW_NORMAL) };
+
+    // ---------------- 1. Header ----------------
+    unsafe {
+        draw_dot(hdc, 24, 28, 5, status_color);
+        draw_text(
+            hdc,
+            "Internet Ping Monitor",
+            RECT::new(36, 12, 215, 30),
+            title_font,
+            pal.text_primary,
+            DT_LEFT,
+        );
+        let subtitle = format!("{}  •  {}", target.host, target.name);
+        draw_text(
+            hdc,
+            &subtitle,
+            RECT::new(36, 30, 220, 46),
+            small_font,
+            pal.text_muted,
+            DT_LEFT,
+        );
+
+        // Live status pill
+        fill_round_rect(
+            hdc,
+            RECT::new(186, 16, 248, 40),
+            10,
+            pal.bg_card,
+            status_color,
+        );
+        draw_text(
+            hdc,
+            &status_text,
+            RECT::new(186, 16, 248, 40),
+            label_font,
+            status_color,
+            DT_CENTER,
+        );
+
+        // Copy Screenshot button
+        let copy_r = copy_button_rect();
+        let copied = state.is_copied_active();
+        let copy_border = if copied { pal.green } else { pal.border };
+        let copy_col = if copied { pal.green } else { pal.text_primary };
+        let copy_lbl = if copied { "Copied!" } else { "Copy" };
+        fill_round_rect(hdc, copy_r, 8, pal.bg_card, copy_border);
+        draw_text(hdc, copy_lbl, copy_r, small_font, copy_col, DT_CENTER);
+
+        // Theme toggle button (Auto / Dark / Light)
+        let theme_r = theme_button_rect();
+        fill_round_rect(hdc, theme_r, 8, pal.bg_card, pal.border);
+        draw_text(
+            hdc,
+            state.theme_mode.label(),
+            theme_r,
+            small_font,
+            pal.text_primary,
+            DT_CENTER,
+        );
+
+        // Clear button
+        let clear_r = clear_button_rect();
+        fill_round_rect(hdc, clear_r, 8, pal.bg_card, pal.border);
+        draw_text(hdc, "Clear", clear_r, small_font, pal.text_muted, DT_CENTER);
+
+        // Close button
+        let close_r = close_button_rect();
+        fill_round_rect(hdc, close_r, 8, pal.bg_card, pal.border);
+        draw_text(hdc, "×", close_r, value_font, pal.text_muted, DT_CENTER);
+    }
+
+    // ---------------- 2. Server Cards Grid (up to 2 rows x 3 cols) ----------------
+    for (i, srv) in state.targets.iter().enumerate() {
+        let r = slot_card_rect(i);
+        let active = i == state.target_idx;
+        let (bg, border, dot_col, text_col) = if active {
+            (
+                pal.bg_card_active,
+                pal.border_active,
+                status_color,
+                pal.text_primary,
+            )
+        } else {
+            (pal.bg_card, pal.border, pal.border, pal.text_muted)
+        };
+
+        unsafe {
+            fill_round_rect(hdc, r, 10, bg, border);
+            draw_dot(hdc, r.left + 11, r.top + 15, 3, dot_col);
+            let right_pad = if srv.is_custom { 18 } else { 6 };
+            draw_text(
+                hdc,
+                &srv.host,
+                RECT::new(r.left + 19, r.top + 5, r.right - right_pad, r.top + 22),
+                label_font,
+                text_col,
+                DT_LEFT,
+            );
+            draw_text(
+                hdc,
+                &srv.name,
+                RECT::new(r.left + 19, r.top + 22, r.right - 6, r.bottom - 4),
+                small_font,
+                pal.text_muted,
+                DT_LEFT,
+            );
+            if srv.is_custom {
+                draw_text(
+                    hdc,
+                    "×",
+                    remove_badge_rect(r),
+                    label_font,
+                    pal.text_muted,
+                    DT_CENTER,
+                );
+            }
+        }
+    }
+
+    // "+ Add Server" card or inline input bar
+    if state.adding_server {
+        let input_r = add_input_bar_rect();
+        let submit_r = add_submit_btn_rect();
+        let cancel_r = add_cancel_btn_rect();
+        unsafe {
+            fill_round_rect(hdc, input_r, 8, pal.bg_input, pal.border_active);
+            let display = if state.input_buffer.is_empty() {
+                "IP, domain, or host:port (e.g. 1.1.1.1:443)...".to_string()
+            } else {
+                format!("{}|", state.input_buffer)
+            };
+            let txt_col = if state.input_buffer.is_empty() {
+                pal.text_muted
+            } else {
+                pal.text_primary
+            };
+            draw_text(
+                hdc,
+                &display,
+                RECT::new(input_r.left + 8, input_r.top, input_r.right - 6, input_r.bottom),
+                label_font,
+                txt_col,
+                DT_LEFT,
+            );
+
+            fill_round_rect(hdc, submit_r, 8, pal.bg_card_active, pal.border_active);
+            draw_text(hdc, "Add", submit_r, label_font, pal.text_primary, DT_CENTER);
+
+            fill_round_rect(hdc, cancel_r, 8, pal.bg_card, pal.border);
+            draw_text(hdc, "Cancel", cancel_r, small_font, pal.text_muted, DT_CENTER);
+
+            if let Some(err) = &state.input_error {
+                draw_text(
+                    hdc,
+                    err,
+                    RECT::new(18, 143, POPUP_W - 18, 157),
+                    small_font,
+                    pal.red,
+                    DT_LEFT,
+                );
+            }
+        }
+    } else if state.targets.len() < MAX_SERVERS {
+        let add_r = slot_card_rect(state.targets.len());
+        unsafe {
+            fill_round_rect(hdc, add_r, 10, pal.bg_card, pal.border);
+            draw_text(
+                hdc,
+                "+ Add Server",
+                add_r,
+                label_font,
+                pal.border_active,
+                DT_CENTER,
+            );
+        }
+    }
+
+    // ---------------- 3. Statistics Summary Cards ----------------
+    let stats_top = 160;
+    let avg_str = stats
+        .avg_ms
+        .map(|v| format!("{v} ms"))
+        .unwrap_or_else(|| "--".to_string());
+    let avg_col = stats.avg_ms.map(|v| pal.color_for_ms(v)).unwrap_or(pal.neutral);
+
+    let minmax_str = match (stats.min_ms, stats.max_ms) {
+        (Some(mn), Some(mx)) => format!("{mn} / {mx}"),
+        _ => "-- / --".to_string(),
+    };
+
+    let jitter_str = stats
+        .jitter_ms
+        .map(|v| format!("±{v} ms"))
+        .unwrap_or_else(|| "--".to_string());
+    let jitter_col = match stats.jitter_ms {
+        Some(j) if j <= 15 => pal.green,
+        Some(j) if j <= 40 => pal.yellow,
+        Some(_) => pal.red,
+        None => pal.neutral,
+    };
+
+    let loss_str = format!("{:.1}%", stats.loss_pct);
+    let loss_col = if stats.loss_pct == 0.0 {
+        pal.green
+    } else if stats.loss_pct < 5.0 {
+        pal.yellow
+    } else {
+        pal.red
+    };
+
+    let metrics: [(&str, &str, u32); 4] = [
+        ("AVG PING", &avg_str, avg_col),
+        ("MIN / MAX", &minmax_str, pal.text_primary),
+        ("JITTER", &jitter_str, jitter_col),
+        ("PACKET LOSS", &loss_str, loss_col),
+    ];
+
+    let margin = 16;
+    let gap = 8;
+    let card_w = (POPUP_W - margin * 2 - gap * 3) / 4;
+    for (i, (title, val, col)) in metrics.iter().enumerate() {
+        let left = margin + (i as i32) * (card_w + gap);
+        let r = RECT::new(left, stats_top, left + card_w, stats_top + 48);
+        unsafe {
+            fill_round_rect(hdc, r, 10, pal.bg_card, pal.border);
+            draw_text(
+                hdc,
+                title,
+                RECT::new(r.left + 8, r.top + 5, r.right - 8, r.top + 20),
+                small_font,
+                pal.text_muted,
+                DT_LEFT,
+            );
+            draw_text(
+                hdc,
+                val,
+                RECT::new(r.left + 8, r.top + 21, r.right - 8, r.bottom - 5),
+                value_font,
+                *col,
+                DT_LEFT,
+            );
+        }
+    }
+
+    // ---------------- 4. History Graph Card ----------------
+    let graph_card = RECT::new(16, 218, POPUP_W - 16, POPUP_H - 46);
+    unsafe {
+        fill_round_rect(hdc, graph_card, 12, pal.bg_card, pal.border);
+    }
+
+    let max_scale = stats.max_ms.unwrap_or(200).max(220).min(600);
+    let header_left = format!("Ping History ({} / {} samples)", stats.count, MAX_HISTORY);
+    let scale_label = format!("Scale: 0–{max_scale} ms");
+
+    unsafe {
+        draw_text(
+            hdc,
+            &header_left,
+            RECT::new(
+                graph_card.left + 12,
+                graph_card.top + 6,
+                graph_card.right - 130,
+                graph_card.top + 24,
+            ),
+            label_font,
+            pal.text_primary,
+            DT_LEFT,
+        );
+        draw_text(
+            hdc,
+            &scale_label,
+            RECT::new(
+                graph_card.right - 130,
+                graph_card.top + 6,
+                graph_card.right - 12,
+                graph_card.top + 24,
+            ),
+            small_font,
+            pal.text_muted,
+            DT_RIGHT,
+        );
+    }
+
+    let plot_l = graph_card.left + 12;
+    let plot_r = graph_card.right - 46;
+    let plot_t = graph_card.top + 30;
+    let plot_b = graph_card.bottom - 26;
+    let plot_w = plot_r - plot_l;
+    let plot_h = plot_b - plot_t;
+
+    for &(ms_mark, col, text) in &[
+        (GREEN_MAX_MS, pal.green, "100ms"),
+        (YELLOW_MAX_MS, pal.yellow, "180ms"),
+    ] {
+        if ms_mark < max_scale {
+            let y = plot_b - ((ms_mark as f32 / max_scale as f32) * plot_h as f32) as i32;
+            unsafe {
+                draw_line(hdc, plot_l, y, plot_r, y, pal.grid_line);
+                draw_text(
+                    hdc,
+                    text,
+                    RECT::new(plot_r + 4, y - 7, graph_card.right - 4, y + 7),
+                    small_font,
+                    col,
+                    DT_LEFT,
+                );
+            }
+        }
+    }
+    unsafe {
+        draw_line(hdc, plot_l, plot_b, plot_r, plot_b, pal.border);
+    }
+
+    if !state.history.is_empty() {
+        let slot_w = (plot_w as f32) / (MAX_HISTORY as f32);
+        let bar_w = (slot_w - 1.0).max(2.0) as i32;
+        let offset = MAX_HISTORY - state.history.len();
+
+        for (i, sample) in state.history.iter().enumerate() {
+            let x = plot_l + ((offset + i) as f32 * slot_w) as i32;
+            let (h, col) = match sample {
+                Some(ms) => {
+                    let norm = (*ms as f32 / max_scale as f32).clamp(0.06, 1.0);
+                    ((plot_h as f32 * norm) as i32, pal.color_for_ms(*ms))
+                }
+                None => (plot_h, pal.red),
+            };
+            let r = RECT::new(x, plot_b - h, (x + bar_w).min(plot_r), plot_b);
+            let brush = unsafe { CreateSolidBrush(col) };
+            unsafe {
+                FillRect(hdc, &r, brush);
+                DeleteObject(brush);
+            }
+        }
+    }
+
+    let leg_y = graph_card.bottom - 14;
+    unsafe {
+        draw_dot(hdc, graph_card.left + 16, leg_y, 3, pal.green);
+        draw_text(
+            hdc,
+            "≤100ms Good",
+            RECT::new(graph_card.left + 23, leg_y - 8, graph_card.left + 115, leg_y + 8),
+            small_font,
+            pal.text_muted,
+            DT_LEFT,
+        );
+        draw_dot(hdc, graph_card.left + 122, leg_y, 3, pal.yellow);
+        draw_text(
+            hdc,
+            "101–180ms Fair",
+            RECT::new(graph_card.left + 129, leg_y - 8, graph_card.left + 232, leg_y + 8),
+            small_font,
+            pal.text_muted,
+            DT_LEFT,
+        );
+        draw_dot(hdc, graph_card.left + 238, leg_y, 3, pal.red);
+        draw_text(
+            hdc,
+            ">180ms / Drop",
+            RECT::new(graph_card.left + 245, leg_y - 8, graph_card.right - 10, leg_y + 8),
+            small_font,
+            pal.text_muted,
+            DT_LEFT,
+        );
+    }
+
+    // ---------------- 5. Dual-Ping Router vs Internet Diagnostic Strip ----------------
+    let router_bar = RECT::new(16, POPUP_H - 38, POPUP_W - 16, POPUP_H - 12);
+    let gw_label = state.router_host.as_deref().unwrap_or("Gateway");
+    let (r_col, r_text, verdict) = match (&state.router_status, &state.status) {
+        (PingStatus::Online(r_ms), PingStatus::Online(i_ms)) if *r_ms <= 20 && *i_ms <= GREEN_MAX_MS => (
+            pal.green,
+            format!("Router ({gw_label}): {r_ms} ms"),
+            "Wi-Fi & Internet OK",
+        ),
+        (PingStatus::Online(r_ms), _) if *r_ms > 30 => (
+            pal.yellow,
+            format!("Router ({gw_label}): {r_ms} ms"),
+            "High Wi-Fi / Modem lag!",
+        ),
+        (PingStatus::Online(r_ms), PingStatus::Online(_)) => (
+            pal.green,
+            format!("Router ({gw_label}): {r_ms} ms"),
+            "Wi-Fi OK • ISP lag",
+        ),
+        (PingStatus::Online(r_ms), PingStatus::Offline) => (
+            pal.yellow,
+            format!("Router ({gw_label}): {r_ms} ms"),
+            "Wi-Fi OK • Internet DOWN",
+        ),
+        (PingStatus::Offline, _) => (
+            pal.red,
+            format!("Router ({gw_label}): OFFLINE"),
+            "Check Wi-Fi / Modem!",
+        ),
+        _ => (
+            pal.neutral,
+            format!("Router ({gw_label}): ..."),
+            "Checking local link...",
+        ),
+    };
+
+    unsafe {
+        fill_round_rect(hdc, router_bar, 8, pal.bg_card, pal.border);
+        draw_dot(hdc, router_bar.left + 12, (router_bar.top + router_bar.bottom) / 2, 3, r_col);
+        draw_text(
+            hdc,
+            &r_text,
+            RECT::new(router_bar.left + 21, router_bar.top, router_bar.left + 215, router_bar.bottom),
+            small_font,
+            pal.text_primary,
+            DT_LEFT,
+        );
+        draw_text(
+            hdc,
+            verdict,
+            RECT::new(router_bar.left + 215, router_bar.top, router_bar.right - 10, router_bar.bottom),
+            small_font,
+            r_col,
+            DT_RIGHT,
+        );
+    }
+
+    unsafe {
+        DeleteObject(title_font);
+        DeleteObject(value_font);
+        DeleteObject(label_font);
+        DeleteObject(small_font);
+    }
+}

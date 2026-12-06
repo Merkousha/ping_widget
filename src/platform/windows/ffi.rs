@@ -1,0 +1,595 @@
+use crate::config::{BAR_H, BAR_W, POPUP_H, POPUP_W};
+use std::ffi::c_void;
+use std::ptr::{null, null_mut};
+
+// ---------------- Win32 Constants ----------------
+pub const WS_POPUP: u32 = 0x8000_0000;
+pub const WS_VISIBLE: u32 = 0x1000_0000;
+pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
+pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+
+pub const LWA_ALPHA: u32 = 0x0000_0002;
+pub const HWND_TOPMOST: isize = -1;
+pub const SWP_NOACTIVATE: u32 = 0x0010;
+pub const SWP_NOSIZE: u32 = 0x0001;
+pub const SWP_NOMOVE: u32 = 0x0002;
+pub const SWP_SHOWWINDOW: u32 = 0x0040;
+pub const SW_HIDE: i32 = 0;
+
+pub const WM_DESTROY: u32 = 0x0002;
+pub const WM_PAINT: u32 = 0x000F;
+pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_SETTINGCHANGE: u32 = 0x001A;
+pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_CHAR: u32 = 0x0102;
+pub const WM_COMMAND: u32 = 0x0111;
+pub const WM_TIMER: u32 = 0x0113;
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_RBUTTONUP: u32 = 0x0205;
+pub const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+pub const WM_APP: u32 = 0x8000;
+pub const WM_PING_UPDATE: u32 = WM_APP + 1;
+pub const HTCAPTION: usize = 2;
+
+pub const VK_BACK: usize = 0x08;
+pub const VK_RETURN: usize = 0x0D;
+pub const VK_ESCAPE: usize = 0x1B;
+pub const VK_CONTROL: i32 = 0x11;
+pub const VK_V: usize = 0x56;
+
+pub const CF_DIB: u32 = 8;
+pub const CF_UNICODETEXT: u32 = 13;
+pub const GMEM_MOVEABLE: u32 = 0x0002;
+pub const DIB_RGB_COLORS: u32 = 0;
+
+pub const CS_HREDRAW: u32 = 0x0002;
+pub const CS_VREDRAW: u32 = 0x0001;
+pub const IDC_ARROW: usize = 32512;
+
+pub const MF_STRING: u32 = 0x0000_0000;
+pub const MF_CHECKED: u32 = 0x0000_0008;
+pub const MF_SEPARATOR: u32 = 0x0000_0800;
+pub const TPM_RIGHTBUTTON: u32 = 0x0002;
+pub const TPM_BOTTOMALIGN: u32 = 0x0020;
+
+pub const TRANSPARENT: i32 = 1;
+pub const FW_NORMAL: i32 = 400;
+pub const FW_SEMIBOLD: i32 = 600;
+pub const FW_BOLD: i32 = 700;
+pub const CLEARTYPE_QUALITY: u32 = 5;
+pub const DT_LEFT: u32 = 0x0000_0000;
+pub const DT_CENTER: u32 = 0x0000_0001;
+pub const DT_RIGHT: u32 = 0x0000_0002;
+pub const DT_VCENTER: u32 = 0x0000_0004;
+pub const DT_SINGLELINE: u32 = 0x0000_0020;
+pub const SRCCOPY: u32 = 0x00CC_0020;
+
+const HKEY_CURRENT_USER: usize = 0x8000_0001;
+const KEY_SET_VALUE: u32 = 0x0002;
+const REG_SZ: u32 = 1;
+const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+
+// ---------------- Win32 Types ----------------
+pub type HWND = *mut c_void;
+pub type HDC = *mut c_void;
+pub type HINSTANCE = *mut c_void;
+pub type HICON = *mut c_void;
+pub type HCURSOR = *mut c_void;
+pub type HBRUSH = *mut c_void;
+pub type HGDIOBJ = *mut c_void;
+pub type HBITMAP = *mut c_void;
+pub type HMENU = *mut c_void;
+pub type HRGN = *mut c_void;
+pub type HANDLE = *mut c_void;
+pub type LRESULT = isize;
+pub type WPARAM = usize;
+pub type LPARAM = isize;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RECT {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl RECT {
+    pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
+        Self { left, top, right, bottom }
+    }
+
+    pub const fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct POINT {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[repr(C)]
+pub struct MSG {
+    pub hwnd: HWND,
+    pub message: u32,
+    pub wparam: WPARAM,
+    pub lparam: LPARAM,
+    pub time: u32,
+    pub pt: POINT,
+}
+
+#[repr(C)]
+pub struct PAINTSTRUCT {
+    pub hdc: HDC,
+    pub f_erase: i32,
+    pub rc_paint: RECT,
+    pub f_restore: i32,
+    pub f_inc_update: i32,
+    pub rgb_reserved: [u8; 32],
+}
+
+#[repr(C)]
+pub struct WNDCLASSW {
+    pub style: u32,
+    pub lpfn_wnd_proc: Option<unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT>,
+    pub cb_cls_extra: i32,
+    pub cb_wnd_extra: i32,
+    pub h_instance: HINSTANCE,
+    pub h_icon: HICON,
+    pub h_cursor: HCURSOR,
+    pub hbr_background: HBRUSH,
+    pub lpsz_menu_name: *const u16,
+    pub lpsz_class_name: *const u16,
+}
+
+#[repr(C)]
+pub struct BITMAPINFOHEADER {
+    pub bi_size: u32,
+    pub bi_width: i32,
+    pub bi_height: i32,
+    pub bi_planes: u16,
+    pub bi_bit_count: u16,
+    pub bi_compression: u32,
+    pub bi_size_image: u32,
+    pub bi_x_pels_per_meter: i32,
+    pub bi_y_pels_per_meter: i32,
+    pub bi_clr_used: u32,
+    pub bi_clr_important: u32,
+}
+
+#[repr(C)]
+pub struct BITMAPINFO {
+    pub bmi_header: BITMAPINFOHEADER,
+    pub bmi_colors: [u32; 1],
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn GetModuleHandleW(lp_module_name: *const u16) -> HINSTANCE;
+    pub fn GlobalAlloc(u_flags: u32, dw_bytes: usize) -> HANDLE;
+    pub fn GlobalFree(h_mem: HANDLE) -> HANDLE;
+    pub fn GlobalLock(h_mem: HANDLE) -> *mut c_void;
+    pub fn GlobalUnlock(h_mem: HANDLE) -> i32;
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn RegGetValueW(
+        hkey: usize,
+        lp_sub_key: *const u16,
+        lp_value: *const u16,
+        dw_flags: u32,
+        pdw_type: *mut u32,
+        pv_data: *mut c_void,
+        pcb_data: *mut u32,
+    ) -> i32;
+    fn RegOpenKeyExW(
+        hkey: usize,
+        lp_sub_key: *const u16,
+        ul_options: u32,
+        sam_desired: u32,
+        phk_result: *mut usize,
+    ) -> i32;
+    fn RegSetValueExW(
+        hkey: usize,
+        lp_value_name: *const u16,
+        reserved: u32,
+        dw_type: u32,
+        lp_data: *const u8,
+        cb_data: u32,
+    ) -> i32;
+    fn RegDeleteValueW(hkey: usize, lp_value_name: *const u16) -> i32;
+    fn RegCloseKey(hkey: usize) -> i32;
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    pub fn RegisterClassW(lp_wnd_class: *const WNDCLASSW) -> u16;
+    pub fn CreateWindowExW(
+        dw_ex_style: u32,
+        lp_class_name: *const u16,
+        lp_window_name: *const u16,
+        dw_style: u32,
+        x: i32,
+        y: i32,
+        n_width: i32,
+        n_height: i32,
+        h_wnd_parent: HWND,
+        h_menu: HMENU,
+        h_instance: HINSTANCE,
+        lp_param: *mut c_void,
+    ) -> HWND;
+    pub fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> HWND;
+    pub fn FindWindowExW(
+        hwnd_parent: HWND,
+        hwnd_child_after: HWND,
+        lpsz_class: *const u16,
+        lpsz_window: *const u16,
+    ) -> HWND;
+    pub fn GetWindowRect(hwnd: HWND, lp_rect: *mut RECT) -> i32;
+    pub fn SetWindowPos(
+        hwnd: HWND,
+        hwnd_insert_after: HWND,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        u_flags: u32,
+    ) -> i32;
+    pub fn ShowWindow(hwnd: HWND, n_cmd_show: i32) -> i32;
+    pub fn LoadCursorW(h_instance: HINSTANCE, lp_cursor_name: *const u16) -> HCURSOR;
+    pub fn SetLayeredWindowAttributes(hwnd: HWND, cr_key: u32, b_alpha: u8, dw_flags: u32) -> i32;
+    pub fn SetWindowRgn(hwnd: HWND, hrgn: HRGN, b_redraw: i32) -> i32;
+    pub fn GetMessageW(lp_msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> i32;
+    pub fn TranslateMessage(lp_msg: *const MSG) -> i32;
+    pub fn DispatchMessageW(lp_msg: *const MSG) -> LRESULT;
+    pub fn DefWindowProcW(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT;
+    pub fn PostMessageW(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> i32;
+    pub fn PostQuitMessage(n_exit_code: i32);
+    pub fn DestroyWindow(hwnd: HWND) -> i32;
+    pub fn InvalidateRect(hwnd: HWND, lp_rect: *const RECT, b_erase: i32) -> i32;
+    pub fn BeginPaint(hwnd: HWND, lp_paint: *mut PAINTSTRUCT) -> HDC;
+    pub fn EndPaint(hwnd: HWND, lp_paint: *const PAINTSTRUCT) -> i32;
+    pub fn ReleaseCapture() -> i32;
+    pub fn SendMessageW(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT;
+    pub fn DrawTextW(hdc: HDC, lpch_text: *const u16, cch_text: i32, lprc: *mut RECT, format: u32) -> i32;
+    pub fn FillRect(hdc: HDC, lprc: *const RECT, hbr: HBRUSH) -> i32;
+    pub fn CreatePopupMenu() -> HMENU;
+    pub fn AppendMenuW(hmenu: HMENU, u_flags: u32, u_id_new_item: usize, lp_new_item: *const u16) -> i32;
+    pub fn TrackPopupMenu(
+        hmenu: HMENU,
+        u_flags: u32,
+        x: i32,
+        y: i32,
+        n_reserved: i32,
+        hwnd: HWND,
+        prc_rect: *const RECT,
+    ) -> i32;
+    pub fn DestroyMenu(hmenu: HMENU) -> i32;
+    pub fn GetCursorPos(lp_point: *mut POINT) -> i32;
+    pub fn SetForegroundWindow(hwnd: HWND) -> i32;
+    pub fn SetFocus(hwnd: HWND) -> HWND;
+    pub fn SetTimer(hwnd: HWND, n_id_event: usize, u_elapse: u32, lp_timer_func: *const c_void) -> usize;
+    pub fn KillTimer(hwnd: HWND, u_id_event: usize) -> i32;
+    pub fn DragDetect(hwnd: HWND, pt: POINT) -> i32;
+    pub fn GetKeyState(n_virt_key: i32) -> i16;
+    pub fn OpenClipboard(hwnd_new_owner: HWND) -> i32;
+    pub fn EmptyClipboard() -> i32;
+    pub fn GetClipboardData(u_format: u32) -> HANDLE;
+    pub fn SetClipboardData(u_format: u32, h_mem: HANDLE) -> HANDLE;
+    pub fn CloseClipboard() -> i32;
+    pub fn GetDC(hwnd: HWND) -> HDC;
+    pub fn ReleaseDC(hwnd: HWND, hdc: HDC) -> i32;
+}
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    pub fn CreateCompatibleDC(hdc: HDC) -> HDC;
+    pub fn DeleteDC(hdc: HDC) -> i32;
+    pub fn CreateCompatibleBitmap(hdc: HDC, cx: i32, cy: i32) -> HBITMAP;
+    pub fn CreateDIBSection(
+        hdc: HDC,
+        pbmi: *const BITMAPINFO,
+        usage: u32,
+        ppv_bits: *mut *mut c_void,
+        h_section: *mut c_void,
+        offset: u32,
+    ) -> HBITMAP;
+    pub fn BitBlt(
+        hdc: HDC,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        hdc_src: HDC,
+        x1: i32,
+        y1: i32,
+        rop: u32,
+    ) -> i32;
+    pub fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> HRGN;
+    pub fn CreateSolidBrush(color: u32) -> HBRUSH;
+    pub fn CreatePen(i_style: i32, c_width: i32, color: u32) -> HGDIOBJ;
+    pub fn SelectObject(hdc: HDC, h: HGDIOBJ) -> HGDIOBJ;
+    pub fn DeleteObject(ho: HGDIOBJ) -> i32;
+    pub fn Ellipse(hdc: HDC, left: i32, top: i32, right: i32, bottom: i32) -> i32;
+    pub fn RoundRect(hdc: HDC, left: i32, top: i32, right: i32, bottom: i32, w: i32, h: i32) -> i32;
+    pub fn MoveToEx(hdc: HDC, x: i32, y: i32, lppt: *mut POINT) -> i32;
+    pub fn LineTo(hdc: HDC, x: i32, y: i32) -> i32;
+    pub fn SetBkMode(hdc: HDC, mode: i32) -> i32;
+    pub fn SetTextColor(hdc: HDC, color: u32) -> u32;
+    pub fn CreateFontW(
+        c_height: i32,
+        c_width: i32,
+        c_escapement: i32,
+        c_orientation: i32,
+        c_weight: i32,
+        b_italic: u32,
+        b_underline: u32,
+        b_strike_out: u32,
+        i_char_set: u32,
+        i_out_precision: u32,
+        i_clip_precision: u32,
+        i_quality: u32,
+        i_pitch_and_family: u32,
+        psz_face_name: *const u16,
+    ) -> HGDIOBJ;
+}
+
+pub fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Detects whether Windows is currently using Dark mode (`AppsUseLightTheme == 0`).
+pub fn detect_system_dark_mode() -> bool {
+    let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value = to_wide("AppsUseLightTheme");
+    let mut data: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut data as *mut u32).cast::<c_void>(),
+            &mut size,
+        )
+    };
+
+    if status == 0 {
+        data == 0
+    } else {
+        true // Default to dark if registry key is unavailable
+    }
+}
+
+const STARTUP_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const STARTUP_VALUE_NAME: &str = "RustPingMonitor";
+
+/// Returns whether the app is registered to launch automatically when Windows starts.
+pub fn is_startup_enabled() -> bool {
+    let subkey = to_wide(STARTUP_SUBKEY);
+    let value = to_wide(STARTUP_VALUE_NAME);
+    let mut size: u32 = 0;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            null_mut(),
+            &mut size,
+        )
+    };
+    status == 0 && size > 0
+}
+
+/// Enables or disables automatic launch on Windows login (HKCU Run registry key).
+pub fn set_startup_enabled(enable: bool) {
+    let subkey = to_wide(STARTUP_SUBKEY);
+    let value = to_wide(STARTUP_VALUE_NAME);
+    let mut hkey: usize = 0;
+
+    let open_status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        )
+    };
+    if open_status != 0 {
+        return;
+    }
+
+    if enable {
+        if let Ok(exe) = std::env::current_exe() {
+            let quoted = format!("\"{}\"", exe.display());
+            let wide = to_wide(&quoted);
+            let byte_len = (wide.len() * std::mem::size_of::<u16>()) as u32;
+            unsafe {
+                RegSetValueExW(
+                    hkey,
+                    value.as_ptr(),
+                    0,
+                    REG_SZ,
+                    wide.as_ptr().cast::<u8>(),
+                    byte_len,
+                );
+            }
+        }
+    } else {
+        unsafe { RegDeleteValueW(hkey, value.as_ptr()) };
+    }
+
+    unsafe { RegCloseKey(hkey) };
+}
+
+/// Renders `draw_fn` into an off-screen 32-bit DIB and copies it to the Windows Clipboard as CF_DIB.
+pub unsafe fn copy_render_to_clipboard<F>(hwnd: HWND, width: i32, height: i32, draw_fn: F) -> bool
+where
+    F: FnOnce(HDC),
+{
+    let screen_dc = unsafe { GetDC(null_mut()) };
+    let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+
+    let header = BITMAPINFOHEADER {
+        bi_size: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+        bi_width: width,
+        bi_height: height, // bottom-up DIB (standard CF_DIB format)
+        bi_planes: 1,
+        bi_bit_count: 32,
+        bi_compression: 0,
+        bi_size_image: (width * height * 4) as u32,
+        bi_x_pels_per_meter: 0,
+        bi_y_pels_per_meter: 0,
+        bi_clr_used: 0,
+        bi_clr_important: 0,
+    };
+    let bmi = BITMAPINFO {
+        bmi_header: header,
+        bmi_colors: [0],
+    };
+
+    let mut bits: *mut c_void = null_mut();
+    let hbm = unsafe {
+        CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0)
+    };
+    if hbm.is_null() || bits.is_null() {
+        unsafe {
+            DeleteDC(mem_dc);
+            ReleaseDC(null_mut(), screen_dc);
+        }
+        return false;
+    }
+
+    let old_bmp = unsafe { SelectObject(mem_dc, hbm) };
+    draw_fn(mem_dc);
+
+    let header_size = std::mem::size_of::<BITMAPINFOHEADER>();
+    let pixels_size = (width * height * 4) as usize;
+    let total_size = header_size + pixels_size;
+
+    let mut copied = false;
+    let h_global = unsafe { GlobalAlloc(GMEM_MOVEABLE, total_size) };
+    if !h_global.is_null() {
+        let dst = unsafe { GlobalLock(h_global) } as *mut u8;
+        if !dst.is_null() {
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    (&bmi.bmi_header as *const BITMAPINFOHEADER).cast::<u8>(),
+                    dst,
+                    header_size,
+                );
+                std::ptr::copy_nonoverlapping(
+                    bits.cast::<u8>(),
+                    dst.add(header_size),
+                    pixels_size,
+                );
+                GlobalUnlock(h_global);
+            }
+
+            if unsafe { OpenClipboard(hwnd) } != 0 {
+                unsafe { EmptyClipboard() };
+                if !unsafe { SetClipboardData(CF_DIB, h_global) }.is_null() {
+                    copied = true;
+                }
+                unsafe { CloseClipboard() };
+            }
+        }
+        if !copied {
+            unsafe { GlobalFree(h_global) };
+        }
+    }
+
+    unsafe {
+        SelectObject(mem_dc, old_bmp);
+        DeleteObject(hbm);
+        DeleteDC(mem_dc);
+        ReleaseDC(null_mut(), screen_dc);
+    }
+
+    copied
+}
+
+/// Reads plain UTF-16 text from the Windows clipboard (for Ctrl+V in server input).
+pub unsafe fn read_clipboard_text(hwnd: HWND) -> Option<String> {
+    if unsafe { OpenClipboard(hwnd) } == 0 {
+        return None;
+    }
+    let handle = unsafe { GetClipboardData(CF_UNICODETEXT) };
+    let result = if !handle.is_null() {
+        let ptr = unsafe { GlobalLock(handle) } as *const u16;
+        if !ptr.is_null() {
+            let mut len = 0usize;
+            while unsafe { *ptr.add(len) } != 0 && len < 128 {
+                len += 1;
+            }
+            let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+            let text = String::from_utf16_lossy(slice);
+            unsafe { GlobalUnlock(handle) };
+            Some(text)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    unsafe { CloseClipboard() };
+    result
+}
+
+pub unsafe fn compute_taskbar_pos() -> (i32, i32) {
+    let tb_class = to_wide("Shell_TrayWnd");
+    let tray_class = to_wide("TrayNotifyWnd");
+
+    let tb_hwnd = unsafe { FindWindowW(tb_class.as_ptr(), null()) };
+    if tb_hwnd.is_null() {
+        return (100, 100);
+    }
+
+    let mut tb_rect = RECT::new(0, 0, 0, 0);
+    unsafe { GetWindowRect(tb_hwnd, &mut tb_rect) };
+
+    let tray_hwnd = unsafe { FindWindowExW(tb_hwnd, null_mut(), tray_class.as_ptr(), null()) };
+    let x = if !tray_hwnd.is_null() {
+        let mut tray_rect = RECT::new(0, 0, 0, 0);
+        unsafe { GetWindowRect(tray_hwnd, &mut tray_rect) };
+        (tray_rect.left - BAR_W - 8).max(tb_rect.left + 8)
+    } else {
+        tb_rect.right - BAR_W - 180
+    };
+
+    let tb_h = tb_rect.bottom - tb_rect.top;
+    let y = tb_rect.top + (tb_h - BAR_H) / 2;
+    (x, y)
+}
+
+pub unsafe fn compute_popup_pos(bar_hwnd: HWND) -> (i32, i32) {
+    let mut bar_rect = RECT::new(0, 0, 0, 0);
+    unsafe { GetWindowRect(bar_hwnd, &mut bar_rect) };
+
+    let tb_class = to_wide("Shell_TrayWnd");
+    let tb_hwnd = unsafe { FindWindowW(tb_class.as_ptr(), null()) };
+    let mut tb_rect = RECT::new(0, 0, 1920, 1080);
+    if !tb_hwnd.is_null() {
+        unsafe { GetWindowRect(tb_hwnd, &mut tb_rect) };
+    }
+
+    let desired_x = bar_rect.right - POPUP_W;
+    let x = desired_x
+        .min(tb_rect.right - POPUP_W - 12)
+        .max(tb_rect.left + 12);
+    let y = (tb_rect.top - POPUP_H - 10).max(12);
+    (x, y)
+}
